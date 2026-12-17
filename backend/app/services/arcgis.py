@@ -249,6 +249,20 @@ def dashboard(item_id: str) -> dict:
     return ready
 
 
+def webmap_used(item_ids: list[str], webmap_id: str) -> bool:
+    """Webmap нь эдгээр dashboard-ын аль нэгний газрын зураг мөн эсэх. Бэлэн тодорхойлолтоос эхэлж хайна."""
+    with _lock:
+        ready = {item_id for scope, item_id in _built if scope == _scope()}
+    for item_id in sorted(item_ids, key=lambda i: i not in ready):
+        try:
+            widgets = dashboard(item_id)["widgets"]
+        except ArcGISError:
+            continue
+        if any(w.get("itemId") == webmap_id for w in widgets):
+            return True
+    return False
+
+
 def find_widget(dash: dict, widget_id: str) -> dict:
     pools = [dash["widgets"], (dash.get("header") or {}).get("selectors") or [], (dash.get("leftPanel") or {}).get("selectors") or []]
     for pool in pools:

@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..access import department_of
 from ..database import get_db
 from ..models import Dataset, Department, Record
 from ..schemas import DatasetOut, DepartmentOut, DepartmentUpdate
@@ -35,10 +36,11 @@ def _out(dep: Department, ds: dict, rc: dict) -> DepartmentOut:
 
 
 @router.get("", response_model=list[DepartmentOut])
-def list_departments(db: Session = Depends(get_db)):
+def list_departments(request: Request, db: Session = Depends(get_db)):
     ds, rc = _counts(db)
+    only = department_of(request.state.user)
     deps = db.scalars(select(Department).order_by(Department.sort_order)).all()
-    return [_out(d, ds, rc) for d in deps]
+    return [_out(d, ds, rc) for d in deps if only in (None, d.code)]
 
 
 @router.get("/{code}", response_model=DepartmentOut)

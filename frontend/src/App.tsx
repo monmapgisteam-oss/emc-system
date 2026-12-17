@@ -26,13 +26,16 @@ const PAGE_TITLES: Record<string, string> = {
   "/geodata": "Геомэдээллийн сан",
 };
 
+/** Нэг хэлтэст хязгаарлагдсан бүртгэл (сервер тогтооно) шууд хэлтсийнхээ хуудсаас эхэлнэ */
+const homeOf = (user: AuthUser) => (user.department ? `/dept/${user.department}` : "/monitor");
+
 function WorkspaceHeader({ user, departments, onLogout }: { user: AuthUser; departments: Department[]; onLogout: () => void }) {
   const { pathname } = useLocation();
   const dept = departments.find((d) => pathname.toLowerCase() === `/dept/${d.code.toLowerCase()}`);
   const crumbs = dept ? ["Хэлтэс", dept.name] : [PAGE_TITLES[pathname] ?? ""];
   return (
     <header className="wk-head">
-      <NavLink to="/monitor" className="wk-logo" title="Хяналтын самбар">
+      <NavLink to={homeOf(user)} className="wk-logo" title={user.department ? "Эхлэл" : "Хяналтын самбар"}>
         <img src="/img/logo.png" alt="Эрдэнэт үйлдвэр ТӨҮГ" />
       </NavLink>
       <div className="wk-id">
@@ -47,7 +50,7 @@ function WorkspaceHeader({ user, departments, onLogout }: { user: AuthUser; depa
         </nav>
       </div>
       <div className="spacer" />
-      <WorkspaceSearch departments={departments} />
+      <WorkspaceSearch departments={departments} pages={!user.department} />
       <span className="wk-sep" />
       <span className="wk-user">
         <span className="sb-avatar" title={user.full_name}>{user.full_name.slice(0, 1).toUpperCase()}</span>
@@ -68,34 +71,46 @@ function WorkspaceHeader({ user, departments, onLogout }: { user: AuthUser; depa
 }
 
 function Shell({ user, departments, onLogout }: { user: AuthUser; departments: Department[]; onLogout: () => void }) {
+  const { pathname } = useLocation();
+  const home = homeOf(user);
+  const outside = Boolean(user.department) && pathname.toLowerCase() !== home.toLowerCase();
   return (
     <div className="app">
       <aside className="wk-dock">
         <nav aria-label="Үндсэн цэс">
-          <NavLink to="/monitor" title="Хяналтын самбар">
-            <IconHome size={20} />
-            <span>Хяналтын самбар</span>
-          </NavLink>
-          <i className="wk-div" />
+          {!user.department && (
+            <>
+              <NavLink to="/monitor" title="Хяналтын самбар">
+                <IconHome size={20} />
+                <span>Хяналтын самбар</span>
+              </NavLink>
+              <i className="wk-div" />
+            </>
+          )}
           {departments.map((d) => (
             <NavLink key={d.code} to={`/dept/${d.code}`} onMouseEnter={() => prefetchDepartment(d.code)} title={d.name} aria-label={d.name}>
               <DeptIcon code={d.code} color={d.color} size={20} />
               <span>{DEPT_SHORT[d.code] ?? d.name}</span>
             </NavLink>
           ))}
-          <i className="wk-div" />
-          <NavLink to="/displacement" title="Уулын цулын шилжилт">
-            <IconMountain size={20} />
-            <span>Уулын цулын шилжилт</span>
-          </NavLink>
-          <NavLink to="/geodata" title="Геомэдээллийн сан">
-            <IconDatabase size={20} />
-            <span>Геомэдээллийн сан</span>
-          </NavLink>
+          {!user.department && (
+            <>
+              <i className="wk-div" />
+              <NavLink to="/displacement" title="Уулын цулын шилжилт">
+                <IconMountain size={20} />
+                <span>Уулын цулын шилжилт</span>
+              </NavLink>
+              <NavLink to="/geodata" title="Геомэдээллийн сан">
+                <IconDatabase size={20} />
+                <span>Геомэдээллийн сан</span>
+              </NavLink>
+            </>
+          )}
         </nav>
       </aside>
       <main>
         <WorkspaceHeader user={user} departments={departments} onLogout={onLogout} />
+        {outside ? <Navigate to={home} replace /> : (
         <Routes>
           {/* Нэвтэрсний дараа шууд үндсэн систем — тусдаа нүүр хуудасгүй */}
           <Route path="/" element={<Navigate to="/monitor" replace />} />
@@ -106,6 +121,7 @@ function Shell({ user, departments, onLogout }: { user: AuthUser; departments: D
           <Route path="/dept/:code" element={<DepartmentPage departments={departments} />} />
           <Route path="*" element={<div className="page empty">Хуудас олдсонгүй</div>} />
         </Routes>
+        )}
       </main>
     </div>
   );
@@ -126,6 +142,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    setDepartments([]); // өмнөх хэрэглэгчийн цэс дараагийнхад үлдэхгүй
     if (user) api.departments().then(setDepartments).catch(() => setDepartments([]));
   }, [user]);
 

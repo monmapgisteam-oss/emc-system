@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import inspect, text
 
-from . import auth
+from . import access, auth
 from .config import settings
 from .database import Base, SessionLocal, engine
 from .routers import analytics, dashboards, datasets, departments, displacement
@@ -62,10 +62,13 @@ async def require_login(request: Request, call_next):
         return await call_next(request)
     with SessionLocal() as db:
         sess = auth.get_session(db, request.cookies.get(auth.COOKIE))
+        permitted = bool(sess) and access.allowed(db, sess, request.method, request.scope["path"])
         if sess:
             db.expunge(sess)
     if not sess:
         return JSONResponse({"detail": "Нэвтрэх шаардлагатай"}, status_code=401)
+    if not permitted:
+        return JSONResponse({"detail": "Танд энэ мэдээллийг харах эрх байхгүй"}, status_code=403)
     request.state.user = sess
     arcgis.set_user(sess.username, sess.arcgis_token, sess.arcgis_referer)
     return await call_next(request)

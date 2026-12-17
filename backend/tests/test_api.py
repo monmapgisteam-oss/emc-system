@@ -1030,3 +1030,85 @@ def test_demo_points_are_hidden(client):
     assert r.status_code == 200
     codes = {p["code"] for p in client.get("/api/displacement/points").json()}
     assert "REAL-Z1" in codes and "DEMO-Z1" not in codes
+
+
+@pytest.fixture()
+def env_client(client):
+    """BOH_emc бүртгэлээр нэвтэрсэн клиент: зөвхөн байгаль орчны хэлтэс нээлттэй."""
+    from fastapi.testclient import TestClient
+    from sqlalchemy import select
+
+    from app.auth import hash_password
+    from app.database import SessionLocal
+    from app.main import app
+    from app.models import User
+
+    with SessionLocal() as db:
+        if not db.scalar(select(User).where(User.username == "BOH_emc")):
+            db.add(User(username="BOH_emc", password_hash=hash_password("secret-pass")))
+            db.commit()
+    c = TestClient(app)
+    r = c.post("/api/auth/login", json={"username": "BOH_emc", "password": "secret-pass"})
+    assert r.status_code == 200 and r.json()["department"] == "BOH"
+    return c
+
+
+def _import(c, code):
+    return c.post(f"/api/departments/{code}/datasets/import", files={"file": ("a.csv", io.BytesIO(b"a,b\n1,2\n"), "text/csv")})
+
+
+def test_env_account_sees_only_its_department(client, env_client):
+    assert env_client.get("/api/auth/me").json()["department"] == "BOH"
+    assert [d["code"] for d in env_client.get("/api/departments").json()] == ["BOH"]
+    assert {d["department"] for d in env_client.get("/api/dashboards").json()} == {"BOH"}
+    assert env_client.get("/api/departments/BOH").status_code == 200
+    assert len(env_client.get("/api/departments/boh/dashboards").json()) == 9
+    for path in (
+        "/api/departments/GMH",
+        "/api/departments/COM/dashboards",
+        "/api/departments/HSE/datasets",
+        "/api/analytics/overview",
+        "/api/displacement/points",
+        "/api/arcgis/webmaps/ded3c591f7e7448e85abc4a4c7dfb77e/tree",
+        "/uuliin-tsul/",
+        "/data/excel.json",
+    ):
+        assert env_client.get(path).status_code == 403, path
+
+
+def test_env_account_dashboards_and_datasets(client, env_client):
+    trees, holes = "25408bc53b2142ec91ca41b0720f644c", "ef613a0502c74faf9ed7ed95412dd4e0"
+    assert env_client.get(f"/api/arcgis/dashboards/{trees}/layout").status_code == 200
+    for path in ("", "/layout"):
+        assert env_client.get(f"/api/arcgis/dashboards/{holes}{path}").status_code == 403
+    for path in ("/query", "/query-batch"):
+        assert env_client.post(f"/api/arcgis/dashboards/{holes}{path}", json={}).status_code == 403
+    # Өөр хэлтсийн самбарыг өөрийн хэлтэст нэмж хязгаарыг тойрохгүй
+    assert env_client.post("/api/departments/BOH/dashboards", json={"url": holes, "title": "x"}).status_code == 403
+
+    other, own = _import(client, "COM").json()["id"], _import(env_client, "BOH").json()["id"]
+    assert _import(env_client, "COM").status_code == 403
+    assert env_client.get(f"/api/datasets/{own}/records").json()["total"] == 1
+    for path in ("", "/records", "/stats"):
+        assert env_client.get(f"/api/datasets/{other}{path}").status_code == 403
+    assert env_client.delete(f"/api/datasets/{other}").status_code == 403
+    for ds in (other, own):
+        client.delete(f"/api/datasets/{ds}")
+
+
+def test_env_account_webmaps(client, env_client, monkeypatch):
+    from app.services import arcgis
+
+    monkeypatch.setattr(arcgis, "dashboard", lambda item_id: {"widgets": [{"type": "mapWidget", "itemId": "a" * 32}]})
+    monkeypatch.setattr(arcgis, "map_layers", lambda webmap_id: {"layers": []})
+    assert env_client.get(f"/api/arcgis/webmaps/{'a' * 32}/layers").status_code == 200
+    assert env_client.get(f"/api/arcgis/webmaps/{'b' * 32}/layers").status_code == 403
+    assert client.get(f"/api/arcgis/webmaps/{'b' * 32}/layers").status_code == 200
+
+
+def test_other_accounts_are_not_restricted(client):
+    assert client.get("/api/auth/me").json()["department"] is None
+    assert len(client.get("/api/departments").json()) == 4
+    assert {d["department"] for d in client.get("/api/dashboards").json()} == {"GMH", "COM", "BOH", "HSE"}
+    for path in ("/api/analytics/overview", "/api/displacement/points", "/api/departments/GMH"):
+        assert client.get(path).status_code == 200

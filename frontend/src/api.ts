@@ -100,7 +100,7 @@ export type Overview = {
   recent_datasets: { id: number; name: string; department: string; created_at: string }[];
 };
 
-export type AuthUser = { username: string; full_name: string; source: "arcgis" | "local"; role: string; expires_at: string };
+export type AuthUser = { username: string; full_name: string; source: "arcgis" | "local"; role: string; department: string | null; expires_at: string };
 
 /** Сесс дууссан (401) үед App нэвтрэх хуудас руу шилжинэ */
 export const UNAUTHORIZED_EVENT = "emc:unauthorized";

@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from .access import department_of
 from .models import User, UserSession
 from .services import arcgis
 
@@ -138,5 +139,6 @@ def user_out(sess: UserSession) -> dict:
         "full_name": sess.full_name or sess.username,
         "source": sess.source,
         "role": sess.role,
+        "department": department_of(sess),  # зөвхөн энэ хэлтсийг харна; null — бүгдийг
         "expires_at": sess.expires_at.isoformat(),
     }

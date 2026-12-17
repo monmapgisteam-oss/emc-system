@@ -15,7 +15,7 @@ const PAGES: Hit[] = [
 ];
 
 /** Бүх хуудас, хэлтэс, dashboard-аас хайх цонх — Ctrl+K эсвэл толгой мөрийн товчоор */
-export default function WorkspaceSearch({ departments }: { departments: Department[] }) {
+export default function WorkspaceSearch({ departments, pages }: { departments: Department[]; pages: boolean }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -44,7 +44,7 @@ export default function WorkspaceSearch({ departments }: { departments: Departme
 
   const hits = useMemo(() => {
     const all: Hit[] = [
-      ...PAGES,
+      ...(pages ? PAGES : []),
       ...departments.map((d) => ({ key: `dept:${d.code}`, title: d.name, hint: "Хэлтэс", to: `/dept/${d.code}` })),
       ...(catalog ?? []).map((d) => ({
         key: `dash:${d.id}`,
@@ -57,7 +57,7 @@ export default function WorkspaceSearch({ departments }: { departments: Departme
     const t = q.trim().toLowerCase();
     if (!t) return all;
     return all.filter((h) => `${h.title} ${h.hint ?? ""}`.toLowerCase().includes(t));
-  }, [catalog, departments, q]);
+  }, [catalog, departments, pages, q]);
 
   useEffect(() => setAt(0), [q]);
   useEffect(() => {

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..access import department_of, webmap_allowed
 from ..database import get_db
 from ..models import ArcgisDashboard, DashboardLayout, Department
 from ..services import arcgis
@@ -61,12 +62,14 @@ def clear_cache():
 
 
 @router.get("/api/dashboards")
-def all_dashboards(db: Session = Depends(get_db)):
+def all_dashboards(request: Request, db: Session = Depends(get_db)):
     """Бүх хэлтсийн dashboard — нүүр хуудасны каталогт."""
+    only = department_of(request.state.user)
     deps = db.scalars(select(Department).order_by(Department.sort_order)).all()
     return [
         {**_dash_out(d), "department": dep.code, "department_name": dep.name, "color": dep.color}
         for dep in deps
+        if only in (None, dep.code)
         for d in dep.dashboards
     ]
 
@@ -296,7 +299,9 @@ async def webmap_tree(item_id: str):
 
 
 @router.get("/api/arcgis/webmaps/{item_id}/layers")
-async def webmap_layers(item_id: str):
+async def webmap_layers(item_id: str, request: Request, db: Session = Depends(get_db)):
+    if not await run_in_threadpool(webmap_allowed, db, request.state.user, item_id):
+        raise HTTPException(403, "Танд энэ мэдээллийг харах эрх байхгүй")
     try:
         return await run_in_threadpool(arcgis.map_layers, item_id)
     except arcgis.ArcGISError as e:
